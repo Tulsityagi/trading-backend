@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "483254164153",
+    "project_id": "tradingapp-c4f45",
+    "storage_bucket": "tradingapp-c4f45.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:483254164153:android:97f54a8699e2332a829968",
+        "android_client_info": {
+          "package_name": "com.trading.app.app_flutter"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1a7ZObZL8KWZ8xuophsytpODdh1jfiXs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
