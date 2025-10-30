@@ -12,7 +12,20 @@
           "package_name": "com.trading.app.app_flutter"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "483254164153-mebd765ng7pguna1mpe633ihucpoj2g2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trading.app.app_flutter",
+            "certificate_hash": "505955c0fca0449b19da42d3b4063317f59655bf"
+          }
+        },
+        {
+          "client_id": "483254164153-nj3m919ljadque067l5k4nj7nt8fclct.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyD1a7ZObZL8KWZ8xuophsytpODdh1jfiXs"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "483254164153-8mrueadra4evqlcqlpb99aumn5dpjg0i.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "483254164153-cjiv3bb2metof532g1fl3arr3bg6uhbj.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.trading.app.appFlutter"
+              }
+            }
+          ]
         }
       }
     }

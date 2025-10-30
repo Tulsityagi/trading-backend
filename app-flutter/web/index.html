@@ -1,0 +1,41 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Major project.">
+  <meta http-equiv="Cross-Origin-Opener-Policy" content="same-origin-allow-popups">
+
+  <meta name="google-signin-client_id" content="483254164153-8mrueadra4evqlcqlpb99aumn5dpjg0i.apps.googleusercontent.com">
+
+  <!-- ✅ Keep only this GIS script -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <!-- ✅ Firebase SDKs (Modular) -->
+  <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js"></script>
+
+  <!-- ✅ Your Firebase config -->
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyD1a7ZObZL8KWZ8xuophsytpODdh1jfiXs",
+      authDomain: "TradingApp.firebaseapp.com",
+      projectId: "tradingapp-c4f45",
+      storageBucket: "your-project.appspot.com",
+      messagingSenderId: "483254164153",
+      appId: "1:483254164153:android:97f54a8699e2332a829968"
+    };
+    firebase.initializeApp(firebaseConfig);
+  </script>
+
+  <link rel="manifest" href="manifest.json">
+  <title>app_flutter</title>
+</head>
+
+<body>
+<script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
