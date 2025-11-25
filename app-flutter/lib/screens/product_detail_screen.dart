@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
 class ProductDetailScreen extends StatefulWidget {
-  final Map product; // expects a SellerListing, not just Product
+  final Map
+  product; // expects a Product object with fields: id, name, imageUrl, description, price
   const ProductDetailScreen({super.key, required this.product});
 
   @override
@@ -17,15 +18,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> placeOrder() async {
     setState(() => loading = true);
     try {
-      // sellerListingId comes from the listing, not the base product
+      // API expects product or listing ID
       await api.placeOrder(widget.product['id'], quantity);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Order placed successfully!")),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Failed to place order: $e")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Failed to place order: $e")));
     } finally {
       setState(() => loading = false);
     }
@@ -33,21 +34,24 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final listing = widget.product;
+    final p = widget.product;
 
     return Scaffold(
-      appBar: AppBar(title: Text(listing['product']['name'])),
+      appBar: AppBar(title: Text(p['name'] ?? 'Product Details')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (listing['product']['imageUrl'] != null)
-              Image.network(listing['product']['imageUrl'], height: 200),
+            if (p['imageUrl'] != null && p['imageUrl'].isNotEmpty)
+              Image.network(p['imageUrl'], height: 200),
             const SizedBox(height: 16),
-            Text(listing['product']['description'] ?? '', style: const TextStyle(fontSize: 16)),
+            Text(p['description'] ?? '', style: const TextStyle(fontSize: 16)),
             const SizedBox(height: 16),
-            Text('Price: ₹${listing['price']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+              'Price: ₹${p['price']}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
             const SizedBox(height: 16),
             TextField(
               keyboardType: TextInputType.number,
@@ -56,7 +60,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 border: OutlineInputBorder(),
               ),
               onChanged: (val) {
-                quantity = int.tryParse(val) ?? 1;
+                setState(() {
+                  quantity = int.tryParse(val) ?? 1;
+                });
               },
             ),
             const SizedBox(height: 16),

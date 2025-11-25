@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:device_info_plus/device_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 class ApiService {
@@ -26,11 +26,16 @@ class ApiService {
       ),
     );
 
+    final token = await _getToken();
+    if (token != null && token.isNotEmpty) {
+      dio!.options.headers['Authorization'] = 'Bearer $token';
+    }
+
     dio!.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await storage.read(key: 'accessToken');
-          if (token != null) {
+          final token = await _getToken();
+          if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
           return handler.next(options);
@@ -41,76 +46,57 @@ class ApiService {
               res.statusCode == 401 &&
               err.requestOptions.extra['retried'] != true) {
             err.requestOptions.extra['retried'] = true;
+
             final refreshed = await _refreshToken();
             if (refreshed) {
-              final token = await storage.read(key: 'accessToken');
-              if (token != null) {
-                err.requestOptions.headers['Authorization'] = 'Bearer $token';
+              final newToken = await _getToken();
+              if (newToken != null && newToken.isNotEmpty) {
+                err.requestOptions.headers['Authorization'] =
+                    'Bearer $newToken';
               }
+
               try {
                 final retryResponse = await dio!.fetch(err.requestOptions);
                 return handler.resolve(retryResponse);
-              } catch (_) {}
+              } catch (e) {
+                debugPrint("🔁 Retry failed after token refresh: $e");
+              }
             }
           }
           return handler.next(err);
         },
       ),
     );
+
     _isDioInitialized = true;
   }
 
-  // ---------------- BASE URL SETUP ----------------
+  // ---------------- BASE URL ----------------
   Future<String> _initBaseUrl() async {
-    // ✅ Updated for AWS EC2 backend
-    const String ec2BaseUrl = 'http://16.16.207.179:8080';
-
+    const String ec2BaseUrl = 'http://16.16.207.179:8080/api';
     if (kIsWeb) return ec2BaseUrl;
-
-    if (Platform.isAndroid) {
-      final deviceInfo = DeviceInfoPlugin();
-      final androidInfo = await deviceInfo.androidInfo;
-      final isEmulator = !androidInfo.isPhysicalDevice;
-
-      // ✅ For both emulator and real Android device, use EC2
-      return ec2BaseUrl;
-    }
-
-    if (Platform.isIOS) return ec2BaseUrl;
+    if (Platform.isAndroid || Platform.isIOS) return ec2BaseUrl;
     return ec2BaseUrl;
   }
 
-  // ---------------- AUTH METHODS ----------------
+  // ---------------- TOKEN HANDLING ----------------
+  Future<String?> _getToken() async {
+    String? token = await storage.read(key: 'accessToken');
 
-  Future<Response> login(String username, String password) async {
-    await ensureInitialized();
-    return dio!.post(
-      '/api/auth/login',
-      data: {'username': username.trim(), 'password': password},
-    );
-  }
+    if (token == null || token.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        token = prefs.getString('token');
+        if (token != null && token.isNotEmpty) {
+          await storage.write(key: 'accessToken', value: token);
+        }
+      } catch (e) {
+        debugPrint("⚠️ Failed to load token from prefs: $e");
+      }
+    }
 
-  Future<Response> loginWithGoogle(String idToken) async {
-    await ensureInitialized();
-    return dio!.post('/api/auth/google', data: {'idToken': idToken});
-  }
-
-  Future<Response> signup(
-    String username,
-    String email,
-    String password,
-    List<String> roles,
-  ) async {
-    await ensureInitialized();
-    return dio!.post(
-      '/api/auth/signup',
-      data: {
-        "username": username.trim(),
-        "email": email.trim(),
-        "password": password,
-        "roles": roles,
-      },
-    );
+    debugPrint("🔑 Current Access Token: $token");
+    return token;
   }
 
   Future<void> saveSession(
@@ -121,35 +107,79 @@ class ApiService {
     await storage.write(key: 'accessToken', value: accessToken);
     await storage.write(key: 'refreshToken', value: refreshToken);
     await storage.write(key: 'roles', value: roles.join(','));
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('token', accessToken);
   }
 
-  Future<void> clearTokens() async => await storage.deleteAll();
+  Future<void> clearTokens() async {
+    await storage.deleteAll();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+  }
 
   Future<bool> _refreshToken() async {
     final refresh = await storage.read(key: 'refreshToken');
     if (refresh == null) return false;
+
     try {
       final res = await dio!.post(
-        '/api/auth/refresh-token',
+        '/auth/refresh-token',
         data: {'refreshToken': refresh},
       );
+
       final String newAccess =
           res.data['accessToken'] ?? res.data['token'] ?? '';
       final String newRefresh = res.data['refreshToken'] ?? refresh;
       final List<String> roles = List<String>.from(res.data['roles'] ?? []);
+
       if (newAccess.isNotEmpty) {
         await saveSession(newAccess, newRefresh, roles);
+        dio!.options.headers['Authorization'] = 'Bearer $newAccess';
+        debugPrint("✅ Token refreshed successfully");
         return true;
       }
       return false;
-    } catch (_) {
+    } catch (e) {
+      debugPrint("❌ Token refresh failed: $e");
       await clearTokens();
       return false;
     }
   }
 
-  // ---------------- BUYER METHODS ----------------
+  // ---------------- AUTH METHODS ----------------
+  Future<Response> login(String username, String password) async {
+    await ensureInitialized();
+    return dio!.post(
+      '/auth/login',
+      data: {'username': username.trim(), 'password': password},
+    );
+  }
 
+  Future<Response> loginWithGoogle(String idToken) async {
+    await ensureInitialized();
+    return dio!.post('/auth/google', data: {'token': idToken});
+  }
+
+  Future<Response> signup(
+    String username,
+    String email,
+    String password,
+    List<String> roles,
+  ) async {
+    await ensureInitialized();
+    return dio!.post(
+      '/auth/signup',
+      data: {
+        "username": username.trim(),
+        "email": email.trim(),
+        "password": password,
+        "roles": roles,
+      },
+    );
+  }
+
+  // ---------------- BUYER METHODS ----------------
   Future<Map<String, dynamic>> getProducts({
     int page = 0,
     int size = 10,
@@ -158,7 +188,7 @@ class ApiService {
   }) async {
     await ensureInitialized();
     final response = await dio!.get(
-      '/api/products',
+      '/products',
       queryParameters: {
         'page': page,
         'size': size,
@@ -169,49 +199,293 @@ class ApiService {
     return response.data;
   }
 
+  // ✅ NEW: Fetch only APPROVED products for buyer
+  Future<List<dynamic>> getApprovedProducts() async {
+    await ensureInitialized();
+    final response = await dio!.get('/buyer/products');
+    return response.data;
+  }
+
   Future<void> placeOrder(int sellerListingId, int quantity) async {
     await ensureInitialized();
     await dio!.post(
-      '/api/orders',
+      '/orders',
       data: {'sellerListingId': sellerListingId, 'quantity': quantity},
     );
   }
 
   Future<List> getMyOrders() async {
     await ensureInitialized();
-    final response = await dio!.get('/api/orders/my');
+    final response = await dio!.get('/orders/my');
     return response.data;
   }
 
   // ---------------- SELLER METHODS ----------------
-
+  // ---------------- SELLER METHODS ----------------
   Future<List> getMyListings() async {
     await ensureInitialized();
-    final res = await dio!.get('/api/seller/listings');
+    final res = await dio!.get('/seller/listings');
     return res.data;
   }
 
-  Future<void> createListing(int productId, double price) async {
+  // Seller adds a new product (optional, only if seller can propose products)
+  Future<void> createSellerProduct({
+    required String name,
+    required String description,
+    required double price,
+    String? imageUrl,
+  }) async {
     await ensureInitialized();
     await dio!.post(
-      '/api/seller/listing/$productId',
+      '/seller/products',
+      data: {
+        'name': name,
+        'description': description,
+        'price': price,
+        'imageUrl': imageUrl,
+      },
+    );
+  }
+
+  // Seller creates listing for existing approved product
+  Future<void> createListingForProduct(int productId, double price) async {
+    await ensureInitialized();
+    await dio!.post(
+      '/seller/listings/$productId',
       queryParameters: {'price': price},
     );
   }
 
+  // Seller deactivates listing
   Future<void> deactivateListing(int listingId) async {
     await ensureInitialized();
-    await dio!.put('/api/seller/listing/$listingId/deactivate');
+    await dio!.put('/seller/listings/$listingId/deactivate');
   }
 
+  // Seller deletes listing
   Future<void> deleteListing(int listingId) async {
     await ensureInitialized();
-    await dio!.delete('/api/seller/listing/$listingId');
+    await dio!.delete('/seller/listings/$listingId');
   }
 
+  // Seller views orders
   Future<List> getSellerOrders() async {
     await ensureInitialized();
-    final res = await dio!.get('/api/seller/orders');
+    final res = await dio!.get('/seller/orders');
+    return res.data;
+  }
+
+  // ---------------- ADMIN METHODS ----------------
+  Future<List> getAllOrders() async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    try {
+      final res = await dio!.get(
+        '/admin/orders',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      return res.data;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        debugPrint("⚠️ Unauthorized - refreshing token...");
+        final refreshed = await _refreshToken();
+        if (refreshed) return getAllOrders();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> updateOrderStatus(int orderId, String status) async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    await dio!.put(
+      '/orders/$orderId/status',
+      queryParameters: {'status': status},
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
+  }
+
+  Future<void> addProductWithImage({
+    required String name,
+    required String description,
+    required double price,
+    required File imageFile,
+  }) async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    final formData = FormData.fromMap({
+      "name": name,
+      "description": description,
+      "price": price,
+      "file": await MultipartFile.fromFile(imageFile.path),
+    });
+
+    await dio!.post(
+      '/admin/product',
+      data: formData,
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'multipart/form-data',
+        },
+      ),
+    );
+  }
+
+  // ✅ Admin: Get pending & approved products
+  Future<List<dynamic>> getPendingProducts() async {
+    await ensureInitialized();
+    final res = await dio!.get('/admin/products/pending');
+    return res.data;
+  }
+
+  Future<List<dynamic>> getApprovedProductsAdmin() async {
+    await ensureInitialized();
+    final res = await dio!.get('/admin/products');
+    return res.data;
+  }
+
+  // ✅ Admin: Approve or Reject Product
+  Future<void> approveProduct(int productId, bool approve) async {
+    await ensureInitialized();
+    await dio!.put(
+      '/admin/product/$productId/status',
+      queryParameters: {'approve': approve},
+    );
+  }
+
+  // ✅ JSON-based product addition (no file upload)
+  Future<void> addProduct({
+    required String name,
+    required String description,
+    required double price,
+    required String imageUrl,
+  }) async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    final data = {
+      "name": name,
+      "description": description,
+      "price": price,
+      "imageUrl": imageUrl,
+    };
+
+    await dio!.post(
+      '/admin/product',
+      data: data,
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
+  }
+
+  Future<List> getAllUsers() async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    try {
+      final res = await dio!.get(
+        '/admin/users',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      return res.data;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        debugPrint("⚠️ Unauthorized - refreshing token...");
+        final refreshed = await _refreshToken();
+        if (refreshed) return getAllUsers();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> deleteUser(int userId) async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty)
+      throw Exception("No access token found");
+
+    await dio!.delete(
+      '/admin/users/$userId',
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
+  }
+
+  Future<Map<String, dynamic>> getAdminReports() async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('No access token found. Please login again.');
+    }
+
+    try {
+      final res = await dio!.get(
+        '/admin/reports',
+        options: Options(headers: {'Authorization': 'Bearer $token'}),
+      );
+      return res.data;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        debugPrint('⚠️ Unauthorized - refreshing token...');
+        final refreshed = await _refreshToken();
+        if (refreshed) return getAdminReports();
+      }
+      rethrow;
+    }
+  }
+
+  // ✅ Token getter (unchanged)
+  Future<String?> getToken() async {
+    try {
+      const storage = FlutterSecureStorage();
+      String? token = await storage.read(key: 'accessToken');
+      if (token == null || token.isEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        token = prefs.getString('token');
+      }
+      return token;
+    } catch (e) {
+      print("⚠️ Error getting token: $e");
+      return null;
+    }
+  }
+
+  Future<List<dynamic>> filterUsers({
+    String? role,
+    DateTime? date, // The specific day to filter by
+  }) async {
+    await ensureInitialized();
+    final token = await _getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception("No access token found");
+    }
+
+    final params = <String, dynamic>{};
+    if (role != null && role.isNotEmpty) {
+      params['role'] = role;
+    }
+    if (date != null) {
+      // Send as "YYYY-MM-DD"
+      params['date'] = date.toIso8601String().split('T').first;
+    }
+
+    final res = await dio!.get(
+      '/users',
+      queryParameters: params,
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
     return res.data;
   }
 }

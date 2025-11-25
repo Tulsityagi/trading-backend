@@ -22,7 +22,7 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
 
   Future<void> fetchProducts() async {
     setState(() => loading = true);
-    final res = await ApiService().getProducts(page: 0, size: 50); // fetch all approved
+    final res = await ApiService().getProducts(page: 0, size: 50);
     setState(() {
       products = res['content'] ?? [];
       loading = false;
@@ -30,44 +30,87 @@ class _ProductCatalogScreenState extends State<ProductCatalogScreen> {
   }
 
   Future<void> createListing() async {
-    if (selectedProductId == null || _priceController.text.isEmpty) return;
-    await ApiService().createListing(selectedProductId!, double.parse(_priceController.text));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Listing created!")));
+    if (selectedProductId == null || _priceController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Select a product and enter price")),
+      );
+      return;
+    }
+
+    await ApiService().createListingForProduct(
+      selectedProductId!,
+      double.parse(_priceController.text),
+    );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Listing created successfully!")),
+    );
+
     _priceController.clear();
     setState(() => selectedProductId = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
-    return Padding(
-      padding: const EdgeInsets.all(8.0),
-      child: Column(
-        children: [
-          DropdownButton<int>(
-            hint: const Text("Select Product"),
-            value: selectedProductId,
-            items: products.map((p) {
-              return DropdownMenuItem<int>(
-                value: p['id'],
-                child: Text(p['name']),
-              );
-            }).toList(),
-            onChanged: (val) => setState(() => selectedProductId = val),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _priceController,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: "Price",
-              border: OutlineInputBorder(),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Select Product to List"),
+        backgroundColor: Colors.blue.shade700,
+        foregroundColor: Colors.white,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            DropdownButtonFormField<int>(
+              decoration: const InputDecoration(
+                labelText: "Select Product",
+                border: OutlineInputBorder(),
+              ),
+              initialValue: selectedProductId,
+              items: products.map((p) {
+                return DropdownMenuItem<int>(
+                  value: p['id'],
+                  child: Text(p['name']),
+                );
+              }).toList(),
+              onChanged: (val) => setState(() => selectedProductId = val),
             ),
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton(onPressed: createListing, child: const Text("Create Listing")),
-        ],
+            const SizedBox(height: 16),
+            TextField(
+              controller: _priceController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: "Price",
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue.shade700,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: createListing,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text(
+                  "Create Listing",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

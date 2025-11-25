@@ -20,6 +20,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _loading = false;
 
+  // 👇 Added for show/hide password toggle
+  bool _obscurePassword = true;
+
   @override
   void dispose() {
     _usernameController.dispose();
@@ -27,7 +30,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  // ✅ Fixed: use AuthProvider only (no duplicate ApiService login)
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -129,7 +131,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Text('Sign In', style: theme.textTheme.headlineMedium),
                       const SizedBox(height: 24),
 
-                      // Username
+                      // Username Field
                       TextFormField(
                         controller: _usernameController,
                         decoration: const InputDecoration(
@@ -141,16 +143,35 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Password
+                      // ✅ Updated Password Field
                       TextFormField(
                         controller: _passwordController,
-                        decoration: const InputDecoration(
+                        obscureText: _obscurePassword,
+                        decoration: InputDecoration(
                           labelText: 'Password',
-                          prefixIcon: Icon(Icons.lock),
+                          prefixIcon: const Icon(Icons.lock),
+                          // 👇 Eye icon to toggle password visibility
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _obscurePassword = !_obscurePassword;
+                              });
+                            },
+                          ),
                         ),
-                        obscureText: true,
-                        validator: (v) =>
-                            (v == null || v.isEmpty) ? 'Enter password' : null,
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Enter password';
+                          } else if (v.length < 6) {
+                            return 'Password must be at least 6 characters';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 24),
 

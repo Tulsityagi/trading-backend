@@ -8,6 +8,7 @@ class AuthProvider extends ChangeNotifier {
   bool isLoggedIn = false;
   String? role;
   Map<String, dynamic>? user;
+  String? _token; // in-memory token for quick access
 
   AuthProvider(this.authService) {
     _init();
@@ -19,11 +20,11 @@ class AuthProvider extends ChangeNotifier {
     final token = session['token'];
     final savedRole = session['role'];
 
-    if (token != null) {
+    if (token != null && token.isNotEmpty) {
+      _token = token;
       isLoggedIn = true;
       role = savedRole ?? "BUYER";
     }
-
     notifyListeners();
   }
 
@@ -31,12 +32,12 @@ class AuthProvider extends ChangeNotifier {
   Future<void> login(String username, String password) async {
     loading = true;
     notifyListeners();
-
     try {
+      // authService.login returns the saved-session map (token, role, etc.)
       final res = await authService.login(username, password);
       _handleAuthResponse(res);
     } catch (e) {
-      throw Exception("Login failed: $e");
+      rethrow;
     } finally {
       loading = false;
       notifyListeners();
@@ -47,17 +48,15 @@ class AuthProvider extends ChangeNotifier {
   Future<void> loginWithGoogle() async {
     loading = true;
     notifyListeners();
-
     try {
       final res = await authService.signInWithGoogle();
-
       if (res != null && res['error'] == null) {
         _handleAuthResponse(res);
       } else {
         throw Exception(res?['error'] ?? 'Google login failed');
       }
     } catch (e) {
-      throw Exception("Google login failed: $e");
+      rethrow;
     } finally {
       loading = false;
       notifyListeners();
@@ -73,13 +72,12 @@ class AuthProvider extends ChangeNotifier {
   ) async {
     loading = true;
     notifyListeners();
-
     try {
       await authService.signup(username, email, password, roles);
-      // Auto-login after signup
+      // after signup, perform login to obtain token & session
       await login(username, password);
     } catch (e) {
-      throw Exception("Signup failed: $e");
+      rethrow;
     } finally {
       loading = false;
       notifyListeners();
@@ -92,35 +90,44 @@ class AuthProvider extends ChangeNotifier {
     isLoggedIn = false;
     role = null;
     user = null;
+    _token = null;
     notifyListeners();
   }
 
-  // ---------------- Internal ----------------
+  // ---------------- Internal response handler ----------------
   void _handleAuthResponse(Map<String, dynamic> data) {
+    // data is the map returned by AuthService.login() or loginWithGoogle()
     user = data;
-    isLoggedIn = true;
 
-    // ✅ Get role directly if backend sends it
+    // token key might be "token" or "accessToken" depending on backend
+    _token = data['token'] ?? data['accessToken'] ?? '';
+
+    isLoggedIn = _token != null && _token!.isNotEmpty;
+
     if (data.containsKey('primaryRole')) {
       role = data['primaryRole']?.toString().toUpperCase();
     } else {
-      // fallback if backend returns "roles": [...]
       final dynamicRoles = data['roles'] as List<dynamic>? ?? [];
       final roles = dynamicRoles.map((e) => e.toString()).toList();
       role = _parseRole(roles);
     }
 
-    // ✅ No need to call saveSession — AuthService already handles it
     notifyListeners();
   }
 
   String _parseRole(List<String> roles) {
-    if (roles.contains("ADMIN") || roles.contains("ROLE_ADMIN")) return "ADMIN";
-    if (roles.contains("SELLER") || roles.contains("ROLE_SELLER")) {
+    final normalized = roles.map((r) => r.toUpperCase()).toList();
+    if (normalized.contains("ADMIN") || normalized.contains("ROLE_ADMIN")) {
+      return "ADMIN";
+    }
+    if (normalized.contains("SELLER") || normalized.contains("ROLE_SELLER")) {
       return "SELLER";
     }
     return "BUYER";
   }
 
   String getRole() => role ?? "BUYER";
+
+  // public getter so other parts (or tests) can read token if needed
+  String? get token => _token;
 }

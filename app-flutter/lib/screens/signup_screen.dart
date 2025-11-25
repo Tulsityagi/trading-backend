@@ -18,6 +18,9 @@ class _SignupScreenState extends State<SignupScreen> {
   final _passCtrl = TextEditingController();
   String _selectedRole = "BUYER";
 
+  // ✅ Added for password visibility toggle
+  bool _obscurePassword = true;
+
   @override
   void dispose() {
     _userCtrl.dispose();
@@ -41,31 +44,30 @@ class _SignupScreenState extends State<SignupScreen> {
 
       if (!mounted) return;
 
-      // Get role from AuthProvider (already parsed)
       final role = auth.getRole();
 
       // Redirect based on role
       if (role == "ADMIN") {
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const AdminHome()),
-              (route) => false,
+          (route) => false,
         );
       } else if (role == "SELLER") {
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const SellerHome()),
-              (route) => false,
+          (route) => false,
         );
       } else {
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const BuyerHome()),
-              (route) => false,
+          (route) => false,
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -82,7 +84,9 @@ class _SignupScreenState extends State<SignupScreen> {
             constraints: const BoxConstraints(maxWidth: 480),
             child: Card(
               elevation: 8,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Form(
@@ -96,42 +100,95 @@ class _SignupScreenState extends State<SignupScreen> {
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 16),
+
+                      // Username
                       TextFormField(
                         controller: _userCtrl,
-                        decoration: const InputDecoration(labelText: 'Username'),
-                        validator: (v) => (v == null || v.isEmpty) ? 'Enter username' : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Username',
+                          prefixIcon: Icon(Icons.person),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.isEmpty) ? 'Enter username' : null,
                       ),
                       const SizedBox(height: 12),
+
+                      // ✅ Email with Gmail validation
                       TextFormField(
                         controller: _emailCtrl,
-                        decoration: const InputDecoration(labelText: 'Email'),
-                        validator: (v) => (v == null || v.isEmpty) ? 'Enter email' : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Email (Gmail only)',
+                          prefixIcon: Icon(Icons.email),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Enter email';
+                          } else if (!v.endsWith('@gmail.com')) {
+                            return 'Email must end with @gmail.com';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 12),
+
+                      // ✅ Password with validation and visibility toggle
                       TextFormField(
                         controller: _passCtrl,
-                        decoration: const InputDecoration(labelText: 'Password'),
-                        obscureText: true,
-                        validator: (v) => (v == null || v.isEmpty) ? 'Enter password' : null,
+                        obscureText: _obscurePassword,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _obscurePassword = !_obscurePassword;
+                              });
+                            },
+                          ),
+                        ),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Enter password';
+                          } else if (v.length < 6) {
+                            return 'Password must be at least 6 characters';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 12),
+
+                      // Role Dropdown
                       DropdownButton<String>(
                         value: _selectedRole,
                         items: ["BUYER", "SELLER", "ADMIN"]
-                            .map((role) => DropdownMenuItem(value: role, child: Text(role)))
+                            .map(
+                              (role) => DropdownMenuItem(
+                                value: role,
+                                child: Text(role),
+                              ),
+                            )
                             .toList(),
                         onChanged: (v) => setState(() => _selectedRole = v!),
                       ),
                       const SizedBox(height: 20),
+
                       auth.loading
                           ? const CircularProgressIndicator()
                           : ElevatedButton(
-                        onPressed: _submit,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                          child: Text('Sign Up'),
-                        ),
-                      ),
+                              onPressed: _submit,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  vertical: 12,
+                                  horizontal: 8,
+                                ),
+                                child: Text('Sign Up'),
+                              ),
+                            ),
                     ],
                   ),
                 ),

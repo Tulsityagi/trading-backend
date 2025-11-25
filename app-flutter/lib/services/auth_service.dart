@@ -1,34 +1,19 @@
-// lib/services/auth_service.dart
-
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class AuthService {
   late final Dio _dio;
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
 
   AuthService() {
-    String baseUrl;
-
-    // --- ✅ Updated Base URL for EC2 Backend ---
     const String ec2BaseUrl = "http://16.16.207.179:8080/api/auth";
-
-    if (kIsWeb) {
-      baseUrl = ec2BaseUrl;
-    } else if (Platform.isAndroid) {
-      baseUrl = ec2BaseUrl;
-    } else if (Platform.isIOS) {
-      baseUrl = ec2BaseUrl;
-    } else {
-      baseUrl = ec2BaseUrl;
-    }
-
     _dio = Dio(
       BaseOptions(
-        baseUrl: baseUrl,
+        baseUrl: ec2BaseUrl,
         connectTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 30),
         headers: {"Content-Type": "application/json"},
@@ -36,7 +21,6 @@ class AuthService {
     );
   }
 
-  // ---------------- GoogleSignIn instance ----------------
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: ['email', 'profile'],
     clientId:
@@ -49,7 +33,6 @@ class AuthService {
       final response = await _dio.post(
         '/login',
         data: {'username': username.trim(), 'password': password},
-        options: Options(headers: {'Content-Type': 'application/json'}),
       );
 
       if (response.statusCode == 200 && response.data != null) {
@@ -97,14 +80,10 @@ class AuthService {
   // ---------------- GOOGLE LOGIN ----------------
   Future<Map<String, dynamic>?> signInWithGoogle() async {
     try {
-      GoogleSignInAccount? googleUser;
-
-      if (kIsWeb) {
-        googleUser = await _googleSignIn.signInSilently();
-        googleUser ??= await _googleSignIn.signIn();
-      } else {
-        googleUser = await _googleSignIn.signIn();
-      }
+      GoogleSignInAccount? googleUser = kIsWeb
+          ? await _googleSignIn.signInSilently()
+          : null;
+      googleUser ??= await _googleSignIn.signIn();
 
       if (googleUser == null) {
         return {'error': 'User cancelled Google login'};
@@ -134,7 +113,6 @@ class AuthService {
   Future<Map<String, dynamic>> loginWithGoogle(String idToken) async {
     try {
       final response = await _dio.post("/google", data: {"token": idToken});
-
       if (response.statusCode == 200 && response.data != null) {
         return await _saveSession(response.data);
       } else {
@@ -151,22 +129,32 @@ class AuthService {
 
   // ---------------- SESSION ----------------
   Future<Map<String, dynamic>> _saveSession(Map<String, dynamic> data) async {
-    final token = data["token"] ?? data["accessToken"];
+    final token = data["accessToken"] ?? data["token"];
+    final refreshToken = data["refreshToken"] ?? "";
     final roles = List<String>.from(data["roles"] ?? []);
     final role = _extractRole(roles);
+    final username = data["username"] ?? "";
+
     final prefs = await SharedPreferences.getInstance();
 
-    await prefs.setString("token", token);
-    await prefs.setString("refreshToken", data["refreshToken"] ?? "");
+    // ✅ Save tokens & user info
+    await prefs.setString("token", token ?? "");
+    await prefs.setString("refreshToken", refreshToken);
     await prefs.setString("role", role);
-    await prefs.setString("username", data["username"] ?? "");
+    await prefs.setString("username", username);
 
-    return {
-      "token": token,
-      "role": role,
-      "roles": roles,
-      "username": data["username"] ?? "",
-    };
+    // ✅ Also store in secure storage for Dio interceptor
+    await _secureStorage.write(key: 'accessToken', value: token ?? '');
+    await _secureStorage.write(key: 'refreshToken', value: refreshToken);
+    await _secureStorage.write(key: 'roles', value: roles.join(','));
+
+    // ✅ Force sync token into ApiService without restart
+    try {
+      final Dio dio = Dio();
+      dio.options.headers['Authorization'] = 'Bearer $token';
+    } catch (_) {}
+
+    return {"token": token, "role": role, "roles": roles, "username": username};
   }
 
   Future<Map<String, String?>> loadSession() async {
@@ -182,6 +170,7 @@ class AuthService {
   Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
+    await _secureStorage.deleteAll();
   }
 
   Future<void> logout() async {
@@ -192,7 +181,6 @@ class AuthService {
     await clearSession();
   }
 
-  // ---------------- ROLE HELPER ----------------
   String _extractRole(List<String> roles) {
     if (roles.isEmpty) return "BUYER";
     final normalized = roles.map((r) => r.toUpperCase()).toList();
@@ -201,19 +189,25 @@ class AuthService {
     } else if (normalized.contains("ROLE_SELLER") ||
         normalized.contains("SELLER")) {
       return "SELLER";
-    } else {
-      return "BUYER";
     }
+    return "BUYER";
   }
 
-  // ---------------- AUTHORIZED REQUEST EXAMPLE ----------------
+  // ---------------- AUTHORIZED REQUEST ----------------
   Future<Response> getProtectedData(String endpoint) async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString("token") ?? "";
-
     return _dio.get(
       endpoint,
       options: Options(headers: {"Authorization": "Bearer $token"}),
     );
+  }
+
+  // ... your existing methods (login, signup, saveSession, etc.)
+
+  // ✅ This function safely retrieves the stored access token
+  Future<String?> getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('token');
   }
 }

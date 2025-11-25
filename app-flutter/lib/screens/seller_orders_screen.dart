@@ -9,40 +9,135 @@ class SellerOrdersScreen extends StatefulWidget {
 }
 
 class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
-  List<dynamic> orders = [];
+  final ApiService _api = ApiService();
+  List orders = [];
   bool loading = true;
 
   @override
   void initState() {
     super.initState();
-    fetchOrders();
+    _loadOrders();
   }
 
-  Future<void> fetchOrders() async {
-    setState(() => loading = true);
-    orders = await ApiService().getSellerOrders();
-    setState(() => loading = false);
+  Future<void> _loadOrders() async {
+    try {
+      final res = await _api.getSellerOrders();
+      setState(() {
+        orders = res;
+        loading = false;
+      });
+    } catch (e) {
+      setState(() => loading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("❌ Failed to load orders: $e")));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
-    return orders.isEmpty
-        ? const Center(child: Text("No orders yet"))
-        : ListView.builder(
-      itemCount: orders.length,
-      itemBuilder: (context, index) {
-        final order = orders[index];
-        return Card(
-          margin: const EdgeInsets.all(8),
-          child: ListTile(
-            title: Text(order['sellerListing']['product']['name']),
-            subtitle: Text(
-                "Quantity: ${order['quantity']} | Status: ${order['status']}"),
-          ),
-        );
-      },
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Orders Received"),
+        backgroundColor: Colors.deepPurple.shade700,
+        foregroundColor: Colors.white,
+      ),
+      body: RefreshIndicator(
+        onRefresh: _loadOrders,
+        child: orders.isEmpty
+            ? const Center(
+                child: Text(
+                  "No orders yet.",
+                  style: TextStyle(fontSize: 16, color: Colors.grey),
+                ),
+              )
+            : ListView.builder(
+                itemCount: orders.length,
+                itemBuilder: (_, i) {
+                  final order = orders[i];
+                  final product = order['product'] ?? {};
+                  final buyer = order['buyer'] ?? {};
+
+                  final productName = product['name'] ?? "Unknown Product";
+                  final imageUrl =
+                      product['imageUrl'] ?? "https://via.placeholder.com/120";
+                  final buyerName = buyer['username'] ?? "Unknown Buyer";
+                  final qty = order['quantity'] ?? 0;
+                  final price = order['totalPrice'] ?? 0;
+                  final status = order['status'] ?? "PENDING";
+                  final orderDate = order['orderDate']?.toString().split(
+                    "T",
+                  )[0];
+
+                  return Card(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    elevation: 3,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: ListTile(
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          imageUrl,
+                          width: 55,
+                          height: 55,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const Icon(Icons.image_not_supported),
+                        ),
+                      ),
+                      title: Text(
+                        productName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      subtitle: Text(
+                        "👤 Buyer: $buyerName\n🛒 Qty: $qty • ₹$price\n📦 Status: $status${orderDate != null ? "\n🗓️ $orderDate" : ""}",
+                        style: const TextStyle(height: 1.4),
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) async {
+                          if (value == 'markShipped') {
+                            await _api.updateOrderStatus(
+                              order['id'],
+                              'SHIPPED',
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("✅ Order marked as shipped"),
+                              ),
+                            );
+                            _loadOrders(); // refresh list
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'markShipped',
+                            child: Row(
+                              children: [
+                                Icon(Icons.local_shipping, color: Colors.green),
+                                SizedBox(width: 8),
+                                Text("Mark as Shipped"),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
     );
   }
 }
